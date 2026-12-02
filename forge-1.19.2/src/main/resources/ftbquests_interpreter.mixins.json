@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.curimz.ftbqinterpreter.forge.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "ftbquests_interpreter.refmap.json",
+  "mixins": [],
+  "client": [
+    "TextUtilsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

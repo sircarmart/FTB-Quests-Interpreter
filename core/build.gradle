@@ -1,0 +1,59 @@
+plugins {
+    id 'java-library'
+}
+
+// Pure Java: no Minecraft, Forge or FTB classes may be referenced from this module.
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Gson is provided by Minecraft at runtime; never bundle it.
+    compileOnly "com.google.code.gson:gson:${gson_version}"
+
+    testImplementation "com.google.code.gson:gson:${gson_version}"
+    testImplementation platform("org.junit:junit-bom:${junit_version}")
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+    // Optional real-pack fixtures live in the local-only .ai/ folder (never committed). Override with
+    // -Pftbqi.localFixtures=<path> (e.g. from a worktree that has no .ai/ folder).
+    def localFixtures = project.findProperty('ftbqi.localFixtures') ?: rootProject.file('.ai/fixtures').absolutePath
+    systemProperty 'ftbqi.localFixtures', localFixtures
+    inputs.property('ftbqi.localFixtures', localFixtures)
+    // Real-pack stats are written here by RealPackRoundTripTest.
+    systemProperty 'ftbqi.reportDir', layout.buildDirectory.dir('reports/ftbqi').get().asFile.absolutePath
+}
+
+// Manual live check against the real free translation services (needs internet). Not part of `test`.
+tasks.register('liveSmoke', JavaExec) {
+    group = 'verification'
+    description = 'Translates a few sample strings with each free provider and prints results and latency.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.curimz.ftbqinterpreter.core.LiveSmoke'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    systemProperty 'ftbqi.version', project.version
+    systemProperty 'ftbqi.smokeOut', layout.buildDirectory.file('live-smoke.txt').get().asFile.absolutePath
+}
+
+// Manual marker-style experiment against the live free providers (needs internet). Not part of `test`.
+// Options: ./gradlew :core:markerExperiment -Pargs="--providers=google,mymemory --langs=es,de --styles=tags,bracket"
+tasks.register('markerExperiment', JavaExec) {
+    group = 'verification'
+    description = 'Measures marker survival and translation quality per marker style with the live free providers.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.curimz.ftbqinterpreter.core.text.MarkerExperiment'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    def localFixtures = project.findProperty('ftbqi.localFixtures') ?: rootProject.file('.ai/fixtures').absolutePath
+    systemProperty 'ftbqi.localFixtures', localFixtures
+    systemProperty 'ftbqi.experimentOut', layout.buildDirectory.file('marker-experiment.txt').get().asFile.absolutePath
+    args = (project.findProperty('args') ?: '').toString().tokenize(' ')
+}

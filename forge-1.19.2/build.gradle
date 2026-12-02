@@ -38,6 +38,14 @@ minecraft {
         client {
             property 'forge.enabledGameTestNamespaces', mod_id
             property 'ftbqi.selftest', 'true'
+            // Dev-only scripted check (see DevAutotest): ./gradlew :forge-1.19.2:runClient -PftbqiAutotest
+            if (project.hasProperty('ftbqiAutotest')) {
+                property 'ftbqi.autotest', 'true'
+                property 'ftbqi.autotest.quit', String.valueOf(project.findProperty('ftbqiAutotestQuit') ?: 'true')
+                if (project.hasProperty('ftbqiAutotestChapter')) {
+                    property 'ftbqi.autotest.chapter', String.valueOf(project.findProperty('ftbqiAutotestChapter'))
+                }
+            }
         }
 
         server {

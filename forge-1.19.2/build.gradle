@@ -1,0 +1,120 @@
+plugins {
+    id 'eclipse'
+    id 'net.minecraftforge.gradle' version '[6.0.24,6.2)'
+    id 'org.spongepowered.mixin' version '0.7.38'
+}
+
+base {
+    archivesName = "${mod_id}-forge-${minecraft_version}"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
+}
+
+def coreProject = project(':core')
+evaluationDependsOn(':core')
+
+minecraft {
+    mappings channel: 'official', version: minecraft_version
+    copyIdeResources = true
+
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
+
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                    source coreProject.sourceSets.main
+                }
+            }
+        }
+
+        client {
+            property 'forge.enabledGameTestNamespaces', mod_id
+            property 'ftbqi.selftest', 'true'
+        }
+
+        server {
+            args '--nogui'
+        }
+    }
+}
+
+mixin {
+    add sourceSets.main, "${mod_id}.refmap.json"
+    config "${mod_id}.mixins.json"
+}
+
+repositories {
+    maven {
+        name = 'FTB'
+        url = 'https://maven.ftb.dev/releases'
+        content { includeGroup 'dev.ftb.mods' }
+    }
+    maven {
+        name = 'Architectury'
+        url = 'https://maven.architectury.dev/'
+        content { includeGroup 'dev.architectury' }
+    }
+    maven {
+        name = 'CurseMaven'
+        url = 'https://cursemaven.com'
+        content { includeGroup 'curse.maven' }
+    }
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+
+    // core is merged into this mod (see `mods {}` above and `jar {}` below), so compile against it only.
+    compileOnly coreProject
+
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+
+    implementation fg.deobf("dev.architectury:architectury-forge:${architectury_version}")
+    implementation fg.deobf("dev.ftb.mods:ftb-library-forge:${ftb_library_version}") { transitive = false }
+    implementation fg.deobf("dev.ftb.mods:ftb-quests-forge:${ftb_quests_version}") { transitive = false }
+    runtimeOnly fg.deobf("dev.ftb.mods:ftb-teams-forge:${ftb_teams_version}") { transitive = false }
+    runtimeOnly fg.deobf("curse.maven:item-filters-309674:${item_filters_curse_file}")
+}
+
+def resourceProps = [
+        mod_id                  : mod_id,
+        mod_name                : mod_name,
+        mod_version             : mod_version,
+        mod_authors             : mod_authors,
+        mod_license             : mod_license,
+        minecraft_version_range : minecraft_version_range,
+        forge_version_range     : forge_version_range,
+        loader_version_range    : loader_version_range,
+        ftb_quests_version_range: ftb_quests_version_range,
+]
+
+processResources {
+    inputs.properties resourceProps
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand resourceProps
+    }
+}
+
+jar {
+    from coreProject.sourceSets.main.output
+    manifest {
+        attributes([
+                'Specification-Title'     : mod_id,
+                'Specification-Vendor'    : mod_authors,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : project.name,
+                'Implementation-Version'  : project.version,
+                'Implementation-Vendor'   : mod_authors,
+                'MixinConfigs'            : "${mod_id}.mixins.json",
+        ])
+    }
+    finalizedBy 'reobfJar'
+}

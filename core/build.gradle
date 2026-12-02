@@ -1,0 +1,29 @@
+plugins {
+    id 'java-library'
+}
+
+// Pure Java: no Minecraft, Forge or FTB classes may be referenced from this module.
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Gson is provided by Minecraft at runtime; never bundle it.
+    compileOnly "com.google.code.gson:gson:${gson_version}"
+
+    testImplementation "com.google.code.gson:gson:${gson_version}"
+    testImplementation platform("org.junit:junit-bom:${junit_version}")
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+    // Optional real-pack fixtures live in the local-only .ai/ folder (never committed).
+    systemProperty 'ftbqi.localFixtures', rootProject.file('.ai/fixtures').absolutePath
+}

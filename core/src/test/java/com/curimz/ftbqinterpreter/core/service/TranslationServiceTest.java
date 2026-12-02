@@ -11,6 +11,7 @@ import com.curimz.ftbqinterpreter.core.service.ServiceFakes.Caches;
 import com.curimz.ftbqinterpreter.core.service.ServiceFakes.FakeProtector;
 import com.curimz.ftbqinterpreter.core.service.ServiceFakes.ManualTime;
 import com.curimz.ftbqinterpreter.core.service.ServiceFakes.ScriptedProvider;
+import com.curimz.ftbqinterpreter.core.service.ServiceFakes.SentenceProtector;
 import com.curimz.ftbqinterpreter.core.service.ServiceFakes.SimpleMapper;
 import com.curimz.ftbqinterpreter.core.text.TextProtector;
 import java.time.Duration;
@@ -480,5 +481,140 @@ class TranslationServiceTest {
         assertTrue(ready.await(5, TimeUnit.SECONDS));
         assertEquals("[es]Hello", s.translateOrQueue("Hello"));
         assertEquals(2, google.calls.size());
+    }
+
+    // --------------------------------------------------------------------- ProtectedText.fallback() (WP1b)
+
+    private static CompletableFuture<List<String>> damageSentences(List<String> texts) {
+        return CompletableFuture.completedFuture(texts.stream()
+                .map(t -> t.contains(" ") ? "DAMAGED " + t : "[es]" + t).toList());
+    }
+
+    @Test
+    void sentenceFormIsTranslatedWhole() {
+        ScriptedProvider google = new ScriptedProvider("google_free", 100);
+        TranslationService s = manual(new SentenceProtector(), fast(), google);
+        s.setLocale("es_mx");
+        s.translateOrQueue("One|Two");
+        assertEquals(1, s.drain());
+        assertEquals(List.of(List.of("One Two")), google.callTexts());
+        assertEquals("[es]One Two", s.translateOrQueue("One|Two"));
+    }
+
+    @Test
+    void failedSentenceRestoreIsRetriedPerSegmentWithTheSameProvider() {
+        ScriptedProvider google = new ScriptedProvider("google_free", 100)
+                .then(texts -> CompletableFuture.completedFuture(List.of("DAMAGED")));
+        ScriptedProvider mymemory = new ScriptedProvider("mymemory", 100);
+        TranslationService s = manual(new SentenceProtector(), fast(), google, mymemory);
+        s.setLocale("es_mx");
+        AtomicInteger notified = new AtomicInteger();
+        s.setOnTranslationsReady(notified::incrementAndGet);
+
+        s.translateOrQueue("One|Two");
+        assertEquals(1, s.drain(), "fallback is translated in the same round");
+        assertEquals(List.of(List.of("One Two"), List.of("One", "Two")), google.callTexts());
+        assertTrue(mymemory.calls.isEmpty());
+        assertEquals("[es]One|[es]Two", s.translateOrQueue("One|Two"));
+        assertEquals("google_free", caches.get("es_mx").providers.get("One|Two"));
+        assertEquals(1, notified.get());
+        assertEquals(0, s.pendingCount());
+    }
+
+    @Test
+    void fallbacksOfOneBatchShareOneRequest() {
+        ScriptedProvider google = new ScriptedProvider("google_free", 100)
+                .then(TranslationServiceTest::damageSentences);
+        TranslationService s = manual(new SentenceProtector(), fast(), google);
+        s.setLocale("es_mx");
+        s.translateOrQueue("A|B");
+        s.translateOrQueue("C|D");
+        s.translateOrQueue("E");
+        s.drain();
+        assertEquals(List.of(List.of("E", "C D", "A B"), List.of("C", "D", "A", "B")), google.callTexts());
+        assertEquals("[es]A|[es]B", s.translateOrQueue("A|B"));
+        assertEquals("[es]C|[es]D", s.translateOrQueue("C|D"));
+        assertEquals("[es]E", s.translateOrQueue("E"));
+    }
+
+    @Test
+    void failingFallbackIsNegativeCachedWithoutFurtherCalls() {
+        ScriptedProvider google = new ScriptedProvider("google_free", 100)
+                .then(texts -> CompletableFuture.completedFuture(List.of("DAMAGED")))
+                .then(texts -> CompletableFuture.completedFuture(List.of("BROKEN", "x")));
+        ScriptedProvider mymemory = new ScriptedProvider("mymemory", 100);
+        TranslationService s = manual(new SentenceProtector(), fast().withFailureCooldown(Duration.ofMinutes(1)),
+                google, mymemory);
+        s.setLocale("es_mx");
+        s.translateOrQueue("One|Two");
+        s.drain();
+        assertEquals(2, google.calls.size());
+        assertTrue(mymemory.calls.isEmpty(), "a validation failure is not passed down the chain");
+        assertTrue(caches.get("es_mx").values.isEmpty());
+        assertEquals("One|Two", s.translateOrQueue("One|Two"));
+        assertEquals(0, s.pendingCount(), "in failure cool-down");
+
+        time.advance(Duration.ofMinutes(1).toMillis());
+        s.translateOrQueue("One|Two");
+        s.drain();
+        assertEquals(List.of("One Two"), google.callTexts().get(2), "the sentence form is tried again first");
+        assertEquals("[es]One Two", s.translateOrQueue("One|Two"));
+    }
+
+    @Test
+    void rateLimitedFallbackContinuesDownTheChainInPerSegmentForm() {
+        ScriptedProvider google = new ScriptedProvider("google_free", 100)
+                .then(texts -> CompletableFuture.completedFuture(List.of("DAMAGED")))
+                .failNext(Kind.RATE_LIMITED);
+        ScriptedProvider mymemory = new ScriptedProvider("mymemory", 100);
+        TranslationService s = manual(new SentenceProtector(), fast(), google, mymemory);
+        s.setLocale("es_mx");
+        s.translateOrQueue("One|Two");
+        s.drain();
+        assertEquals(List.of(List.of("One Two"), List.of("One", "Two")), google.callTexts());
+        assertEquals(List.of(List.of("One", "Two")), mymemory.callTexts());
+        assertEquals("[es]One|[es]Two", s.translateOrQueue("One|Two"));
+        assertEquals("mymemory", caches.get("es_mx").providers.get("One|Two"));
+    }
+
+    @Test
+    void rateLimitedFallbackIsRequeuedInPerSegmentForm() {
+        ScriptedProvider google = new ScriptedProvider("google_free", 100)
+                .then(texts -> CompletableFuture.completedFuture(List.of("DAMAGED")))
+                .failNext(Kind.RATE_LIMITED);
+        TranslationService s = manual(new SentenceProtector(), fast(), google);
+        s.setLocale("es_mx");
+        s.translateOrQueue("One|Two");
+        s.drain();
+        assertEquals(1, s.pendingCount(), "re-queued after the transient failure");
+        time.advance(Duration.ofMinutes(1).toMillis());
+        s.drain();
+        assertEquals(List.of(List.of("One Two"), List.of("One", "Two"), List.of("One", "Two")),
+                google.callTexts());
+        assertEquals("[es]One|[es]Two", s.translateOrQueue("One|Two"));
+    }
+
+    @Test
+    void badResponseForALoneSentenceRetriesItsFallback() {
+        ScriptedProvider google = new ScriptedProvider("google_free", 100).failNext(Kind.BAD_RESPONSE);
+        TranslationService s = manual(new SentenceProtector(), fast(), google);
+        s.setLocale("es_mx");
+        s.translateOrQueue("One|Two");
+        s.drain();
+        assertEquals(List.of(List.of("One Two"), List.of("One", "Two")), google.callTexts());
+        assertEquals("[es]One|[es]Two", s.translateOrQueue("One|Two"));
+    }
+
+    @Test
+    void throwingFallbackCountsAsNone() {
+        ScriptedProvider google = new ScriptedProvider("google_free", 100)
+                .then(texts -> CompletableFuture.completedFuture(List.of("DAMAGED")));
+        TranslationService s = manual(new SentenceProtector(), fast(), google);
+        s.setLocale("es_mx");
+        s.translateOrQueue("THROW|x");
+        s.drain();
+        assertEquals(1, google.calls.size());
+        assertEquals("THROW|x", s.translateOrQueue("THROW|x"));
+        assertEquals(0, s.pendingCount(), "negative-cached like any failed restore");
     }
 }

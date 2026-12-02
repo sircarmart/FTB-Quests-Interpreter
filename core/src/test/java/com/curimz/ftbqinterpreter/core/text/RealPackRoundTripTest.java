@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,12 @@ class RealPackRoundTripTest {
         int withCodes = 0;
         int identityFailures = 0;
         int upperFailures = 0;
+        int sentenceForms = 0;
+        int perRunSegments = 0;
+        int fallbackFailures = 0;
+        int reorderRejected = 0;
+        int spacingRejected = 0;
+        int corruptionsAccepted = 0;
         List<String> untranslatableNonBlank = new ArrayList<>();
         List<String> failures = new ArrayList<>();
         for (String raw : unique) {
@@ -71,11 +78,49 @@ class RealPackRoundTripTest {
             translatable++;
             segments += p.segments().size();
             segmentChars += p.segments().stream().mapToInt(String::length).sum();
+            perRunSegments += TextFixtures.perRun(p).segments().size();
             Optional<String> upper = p.restore(TextFixtures.translateAll(p, TextFixtures.UPPER));
             if (upper.isEmpty()
                     || !TextFixtures.tokens(protector.protect(upper.get())).equals(TextFixtures.tokens(p))) {
                 upperFailures++;
                 failures.add("upper: " + raw);
+            }
+            if (p.fallback().isEmpty()) {
+                continue;
+            }
+            // Sentence form: the per-run fallback must work too, reordered/re-spaced markers must restore with
+            // byte-identical tokens, damaged markers must be rejected.
+            sentenceForms++;
+            ProtectedText fallback = p.fallback().get();
+            Optional<String> fbUpper = fallback.restore(TextFixtures.translateAll(fallback, TextFixtures.UPPER));
+            if (!fallback.restore(TextFixtures.translateAll(fallback, TextFixtures.IDENTITY)).equals(Optional.of(raw))
+                    || fbUpper.isEmpty()
+                    || !TextFixtures.tokens(protector.protect(fbUpper.get())).equals(TextFixtures.tokens(p))) {
+                fallbackFailures++;
+                failures.add("fallback: " + raw);
+            }
+            Optional<String> reversed = p.restore(TextFixtures.translateAll(p, TextFixtures.REVERSED));
+            if (reversed.isEmpty() || !TextFixtures.sorted(TextFixtures.tokens(protector.protect(reversed.get())))
+                    .equals(TextFixtures.sorted(TextFixtures.tokens(p)))) {
+                reorderRejected++;
+                failures.add("reordered: " + raw);
+            }
+            for (UnaryOperator<String> noisy : List.of(TextFixtures.SPACEY, TextFixtures.GLUED)) {
+                Optional<String> r = p.restore(TextFixtures.translateAll(p, noisy));
+                if (r.isEmpty() || !TextFixtures.tokens(protector.protect(r.get())).equals(TextFixtures.tokens(p))) {
+                    spacingRejected++;
+                    failures.add("spacing: " + raw);
+                }
+            }
+            for (int k = 0; k < p.segments().size(); k++) {
+                for (String damaged : TextFixtures.corruptions(p.segments().get(k))) {
+                    List<String> translated = TextFixtures.translateAll(p, TextFixtures.UPPER);
+                    translated.set(k, damaged);
+                    if (p.restore(translated).isPresent()) {
+                        corruptionsAccepted++;
+                        failures.add("corruption accepted: " + damaged);
+                    }
+                }
             }
         }
 
@@ -85,10 +130,16 @@ class RealPackRoundTripTest {
         report.append("unique strings: ").append(unique.size()).append('\n');
         report.append("translatable: ").append(translatable).append('\n');
         report.append("segments: ").append(segments).append(" (").append(segmentChars).append(" chars)\n");
+        report.append("per-run segments (fallback form): ").append(perRunSegments).append('\n');
+        report.append("sentence forms (strings with inline tokens): ").append(sentenceForms).append('\n');
         report.append("strings with & or §: ").append(withCodes).append('\n');
         report.append("JSON components: ").append(json).append('\n');
         report.append("identity round-trip failures: ").append(identityFailures).append('\n');
         report.append("upper-case token failures: ").append(upperFailures).append('\n');
+        report.append("per-run fallback failures: ").append(fallbackFailures).append('\n');
+        report.append("reordered-marker restores rejected: ").append(reorderRejected).append('\n');
+        report.append("re-spaced-marker restores rejected: ").append(spacingRejected).append('\n');
+        report.append("damaged-marker restores accepted: ").append(corruptionsAccepted).append('\n');
         report.append("non-blank untranslatable: ").append(untranslatableNonBlank.size()).append('\n');
         String reportDir = System.getProperty("ftbqi.reportDir");
         if (reportDir != null) {
@@ -106,5 +157,9 @@ class RealPackRoundTripTest {
         assertTrue(unique.size() > 0);
         assertEquals(0, identityFailures, () -> String.join("\n", failures));
         assertEquals(0, upperFailures, () -> String.join("\n", failures));
+        assertEquals(0, fallbackFailures, () -> String.join("\n", failures));
+        assertEquals(0, reorderRejected, () -> String.join("\n", failures));
+        assertEquals(0, spacingRejected, () -> String.join("\n", failures));
+        assertEquals(0, corruptionsAccepted, () -> String.join("\n", failures));
     }
 }

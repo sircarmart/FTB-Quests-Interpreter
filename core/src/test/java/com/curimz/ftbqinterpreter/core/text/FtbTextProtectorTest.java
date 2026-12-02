@@ -16,22 +16,102 @@ class FtbTextProtectorTest {
 
     private final TextProtector protector = new FtbTextProtector();
 
+    /** Restores the default (sentence-level when there are inline tokens) form. */
     private Optional<String> translate(String raw, String... translations) {
         ProtectedText p = protector.protect(raw);
+        return p.restore(List.of(translations));
+    }
+
+    /** Restores the per-run form (the fallback of a sentence-level form). */
+    private Optional<String> translatePerRun(String raw, String... translations) {
+        ProtectedText p = TextFixtures.perRun(protector.protect(raw));
         return p.restore(List.of(translations));
     }
 
     @Test
     void formatCodesStayInPlace() {
         assertEquals(Optional.of("&6Manzanas&r doradas son &lricas&r."),
-                translate("&6Golden&r apples are &ltasty&r.", "Manzanas", "doradas son", "ricas"));
+                translatePerRun("&6Golden&r apples are &ltasty&r.", "Manzanas", "doradas son", "ricas"));
+        assertEquals(List.of("<x1>Golden apples</x1> are <x2>tasty</x2>."),
+                protector.protect("&6Golden apples&r are &ltasty&r.").segments());
+        assertEquals(Optional.of("Las &6manzanas doradas&r son &lricas&r."), translate(
+                "&6Golden apples&r are &ltasty&r.", "Las <x1>manzanas doradas</x1> son <x2>ricas</x2>."));
+    }
+
+    @Test
+    void markersMayBeReorderedAndKeepTheirTokens() {
+        String raw = "Craft a &6Witch's Cauldron&r with &b&lgold&r to begin.";
+        assertEquals(List.of("Craft a <x1>Witch's Cauldron</x1> with <x2>gold</x2> to begin."),
+                protector.protect(raw).segments());
+        assertEquals(Optional.of("&b&l金&rで&6魔女の大釜&rを作る。"),
+                translate(raw, "<x2>金</x2>で<x1>魔女の大釜</x1>を作る。"));
+        // Nested spans are fine; case changes and spaces inside a tag are tolerated.
+        assertEquals(Optional.of("Mit &6Gold &b&lund&r Hexenkessel&r beginnen."),
+                translate(raw, "Mit <X1>Gold <x2>und</x2> Hexenkessel</ x1 > beginnen."));
+    }
+
+    @Test
+    void translatorSpacingAroundMarkersIsNormalised() {
+        String raw = "Craft a &6Witch's Cauldron&r to begin";
+        String expected = "Crea un &6caldero de bruja&r para empezar";
+        assertEquals(Optional.of(expected), translate(raw, "Crea un <x1>caldero de bruja</x1> para empezar"));
+        assertEquals(Optional.of(expected), translate(raw, "Crea un  <x1> caldero de bruja </x1>  para empezar"));
+        assertEquals(Optional.of(expected), translate(raw, "Crea un<x1> caldero de bruja </x1>para empezar"));
+        // Glued words get their space back...
+        assertEquals(Optional.of(expected), translate(raw, "Crea un<x1>caldero de bruja</x1>para empezar"));
+        // ...but not in scripts written without spaces.
+        assertEquals(Optional.of("魔女の&6大釜&rを作る"),
+                translate(raw, "魔女の<x1>大釜</x1>を作る"));
+        // Around a visible token (URL) each side keeps the source's spacing.
+        assertEquals(Optional.of("Lee https://example.com/guide antes de crear la &bmesa&r."),
+                translate("Read https://example.com/guide before crafting the &bAlchemy Table&r.",
+                        "Lee<x1/>antes de crear la <x2>mesa</x2>."));
+    }
+
+    @Test
+    void damagedMarkersAreRejected() {
+        String raw = "Craft a &6Witch's Cauldron&r with &bgold&r to begin.";
+        ProtectedText p = protector.protect(raw);
+        assertEquals(List.of("Craft a <x1>Witch's Cauldron</x1> with <x2>gold</x2> to begin."), p.segments());
+        for (String damaged : List.of(
+                "Crea un caldero de bruja</x1> con <x2>oro</x2>.", // missing open
+                "Crea un <x1>caldero de bruja con <x2>oro</x2>.", // missing close (not an empty one)
+                "Crea un <x1>caldero</x1> de <x1>bruja</x1> con <x2>oro</x2>.", // duplicated
+                "Crea un <x1>caldero de bruja</x1> con <x2>oro</x2> <x3/>.", // unknown
+                "Crea un <x1>caldero de <x2>bruja</x1> con oro</x2>.", // crossing spans
+                "Crea un </x1>caldero de bruja<x1> con <x2>oro</x2>.", // close before open
+                "Crea un <x1/>caldero de bruja</x1> con <x2>oro</x2>.", // wrong kind
+                "Crea un <x1>caldero de bruja</x1 con <x2>oro</x2>.", // broken tag
+                "Crea un <x1>caldero de bruja</x1> con <x2>oro</x2> & más.")) { // injected '&'
+            assertEquals(Optional.empty(), p.restore(List.of(damaged)), damaged);
+        }
+        // An empty close (a colour change without reset) may be dropped.
+        assertEquals(Optional.of("&aVerde &bazul"), translate("&aGreen &bblue", "<x1>Verde <x2>azul</x2>"));
+        assertEquals(Optional.of("&aVerde &bazul"), translate("&aGreen &bblue", "<x1>Verde </x1><x2>azul"));
+    }
+
+    @Test
+    void sentenceFormFallsBackToPerRun() {
+        ProtectedText p = protector.protect("Craft a &6Cauldron&r now");
+        ProtectedText perRun = p.fallback().orElseThrow();
+        assertEquals(List.of("Craft a", "Cauldron", "now"), perRun.segments());
+        assertTrue(perRun.fallback().isEmpty());
+        assertEquals(Optional.of("Crea un &6Caldero&r ya"), perRun.restore(List.of("Crea un", "Caldero", "ya")));
+        // No inline tokens: no sentence form, no fallback.
+        assertTrue(protector.protect("&6Just a title&r").fallback().isEmpty());
+        assertTrue(protector.protect("Plain words only").fallback().isEmpty());
+        // Text that could be mistaken for a marker: per-run only.
+        ProtectedText lookalike = protector.protect("Use <x1> tags &6here&r now");
+        assertTrue(lookalike.fallback().isEmpty());
+        assertEquals(List.of("Use <x1> tags", "here", "now"), lookalike.segments());
     }
 
     @Test
     void surroundingWhitespaceIsPreservedAndTranslatorWhitespaceTrimmed() {
         assertEquals(Optional.of("   Hola mundo   "), translate("   Hello world   ", "Hola mundo"));
         assertEquals(Optional.of("   Hola mundo   "), translate("   Hello world   ", "  Hola mundo \t"));
-        assertEquals(Optional.of("&aVerde &bazul"), translate("&aGreen &bblue", "Verde", "azul"));
+        assertEquals(Optional.of("&aVerde &bazul"), translatePerRun("&aGreen &bblue", "Verde", "azul"));
+        assertEquals(Optional.of("&aVerde &bazul"), translate("&aGreen &bblue", " <x1>Verde</x1> <x2>azul</x2>  "));
     }
 
     @Test
@@ -39,19 +119,28 @@ class FtbTextProtectorTest {
         assertEquals(Optional.of("Agricultura \\& Jardiner\u00eda"),
                 translate("Farming \\& Gardening", "Agricultura & Jardiner\u00eda"));
         assertEquals(Optional.of("Usa llaves \\{rizadas\\} &7con cuidado"),
-                translate("Use \\{curly\\} braces &7carefully", "Usa llaves {rizadas}", "con cuidado"));
+                translatePerRun("Use \\{curly\\} braces &7carefully", "Usa llaves {rizadas}", "con cuidado"));
+        assertEquals(Optional.of("Usa llaves \\{rizadas\\} &7con cuidado"),
+                translate("Use \\{curly\\} braces &7carefully", "Usa llaves {rizadas} <x1>con cuidado</x1>"));
         // The translator may drop the ampersand.
         assertEquals(Optional.of("&eConsejos y trucos&r para principiantes"),
-                translate("&eTips \\& Tricks&r for beginners", "Consejos y trucos", "para principiantes"));
+                translatePerRun("&eTips \\& Tricks&r for beginners", "Consejos y trucos", "para principiantes"));
+        assertEquals(Optional.of("&eConsejos \\& trucos&r para principiantes"),
+                translate("&eTips \\& Tricks&r for beginners", "<x1>Consejos & trucos</x1> para principiantes"));
     }
 
     @Test
     void newlineSequencesAndComponentsAreKept() {
         assertEquals(Optional.of("Primera\\nSegunda"), translate("First\\nSecond", "Primera", "Segunda"));
         assertEquals(Optional.of("Pulsa {key.jump} para saltar"),
-                translate("Press {key.jump} to jump", "Pulsa", "para saltar"));
+                translatePerRun("Press {key.jump} to jump", "Pulsa", "para saltar"));
+        assertEquals(Optional.of("Pulsa {key.jump} para saltar"),
+                translate("Press {key.jump} to jump", "Pulsa <x1/> para saltar"));
         assertEquals(Optional.of("Haz clic {open_url:https://example.com text:here} para leer"),
-                translate("Click {open_url:https://example.com text:here} to read", "Haz clic", "para leer"));
+                translate("Click {open_url:https://example.com text:here} to read", "Haz clic <x1/> para leer"));
+        // One sentence segment per line.
+        assertEquals(List.of("Craft a <x1>Cauldron</x1>.", "Then <x1>brew</x1>."),
+                protector.protect("Craft a &6Cauldron&r.\\nThen &bbrew&r.").segments());
     }
 
     @Test
@@ -65,7 +154,10 @@ class FtbTextProtectorTest {
     void unchangedSegmentsKeepTheirOriginalBytes() {
         // "\escape" displays as "escape"; an unchanged segment must not lose the original backslash.
         assertEquals(Optional.of("&aOdd \\escape here&r y m\u00e1s"),
-                translate("&aOdd \\escape here&r and more", "Odd escape here", "y m\u00e1s"));
+                translatePerRun("&aOdd \\escape here&r and more", "Odd escape here", "y m\u00e1s"));
+        // In the sentence form an unchanged segment keeps its bytes too.
+        assertEquals(Optional.of("&aOdd \\escape here&r and more"),
+                translate("&aOdd \\escape here&r and more", "<x1>Odd escape here</x1> and more"));
     }
 
     @Test
@@ -140,18 +232,23 @@ class FtbTextProtectorTest {
         assertThrows(NullPointerException.class, () -> protector.protect(null));
     }
 
-    /** Fuzz: random mixes of every construct must round-trip with identity and keep tokens when upper-cased. */
+    /**
+     * Fuzz: random mixes of every construct must round-trip with identity and keep tokens when upper-cased, in both
+     * the default and the per-run form; sentence forms must also survive reordered markers or reject them.
+     */
     @Test
     void randomStringsRoundTrip() {
         String[] atoms = {
             "Hello", " ", "world", "  ", "&a", "&L", "&r", "\u00a7b", "&#00FF00", "&#12", "\\&", "\\{", "\\}", "\\",
             "\\n", "\n", "\t", "{key.jump}", "{@pagebreak}", "{image:a:b.png width:1}", "{open_url:http://x.y text:z}",
             "{", "}", "&", "& ", "42", ".", "\u00e9t\u00e9", "\u65e5\u672c", "\ud83c\udf89", "https://ex.com/p?q=1",
-            "\"", "'", "\u00a0", "ß"
+            "\"", "'", "\u00a0", "ß", "<x1>", "</x2>", "<", ">"
         };
         Random random = new Random(1234);
         int translatable = 0;
         int upperRejected = 0;
+        int sentences = 0;
+        int reversedRejected = 0;
         for (int n = 0; n < 20_000; n++) {
             StringBuilder sb = new StringBuilder();
             int len = 1 + random.nextInt(8);
@@ -160,28 +257,46 @@ class FtbTextProtectorTest {
             }
             String raw = sb.toString();
             ProtectedText p = protector.protect(raw);
-            assertEquals(Optional.of(raw), p.restore(TextFixtures.translateAll(p, TextFixtures.IDENTITY)), raw);
+            List<ProtectedText> forms = new ArrayList<>(List.of(p));
+            p.fallback().ifPresent(forms::add);
+            for (ProtectedText form : forms) {
+                assertEquals(Optional.of(raw), form.restore(TextFixtures.translateAll(form, TextFixtures.IDENTITY)),
+                        raw);
+            }
             if (!p.isTranslatable()) {
                 continue;
             }
             translatable++;
-            List<String> upper = TextFixtures.translateAll(p, TextFixtures.UPPER);
-            Optional<String> restored = p.restore(upper);
-            if (restored.isPresent()) {
-                ProtectedText again = protector.protect(restored.get());
-                assertEquals(TextFixtures.tokens(p), TextFixtures.tokens(again), raw);
-                assertEquals(upper, again.segments(), raw);
-            } else {
-                // Only legitimate when upper-casing changes how adjacent text binds (e.g. text glued to a URL
-                // token, where "\https" kept the original from being a URL). Must stay rare.
-                upperRejected++;
+            List<String> upperRuns = TextFixtures.translateAll(TextFixtures.perRun(p), TextFixtures.UPPER);
+            for (ProtectedText form : forms) {
+                Optional<String> restored = form.restore(TextFixtures.translateAll(form, TextFixtures.UPPER));
+                if (restored.isPresent()) {
+                    ProtectedText again = protector.protect(restored.get());
+                    assertEquals(TextFixtures.tokens(p), TextFixtures.tokens(again), raw);
+                    assertEquals(upperRuns, TextFixtures.perRun(again).segments(), raw);
+                } else {
+                    // Only legitimate when upper-casing changes how adjacent text binds (e.g. text glued to a URL
+                    // token, where "\https" kept the original from being a URL). Must stay rare.
+                    upperRejected++;
+                }
+                List<String> tampered = new ArrayList<>(form.segments());
+                tampered.set(0, "&c" + tampered.get(0));
+                assertEquals(Optional.empty(), form.restore(tampered), raw);
             }
-
-            List<String> tampered = new ArrayList<>(p.segments());
-            tampered.set(0, "&c" + tampered.get(0));
-            assertEquals(Optional.empty(), p.restore(tampered), raw);
+            if (p.fallback().isPresent()) {
+                sentences++;
+                Optional<String> reversed = p.restore(TextFixtures.translateAll(p, TextFixtures.REVERSED));
+                if (reversed.isPresent()) {
+                    assertEquals(TextFixtures.sorted(TextFixtures.tokens(p)),
+                            TextFixtures.sorted(TextFixtures.tokens(protector.protect(reversed.get()))), raw);
+                } else {
+                    reversedRejected++; // e.g. a moved "\" now escaping a code: the per-run fallback handles it
+                }
+            }
         }
         assertTrue(translatable > 5_000, "fuzz produced too few translatable strings: " + translatable);
         assertTrue(upperRejected * 200 < translatable, "too many upper-case rejections: " + upperRejected);
+        assertTrue(sentences > 200, "fuzz produced too few sentence forms: " + sentences);
+        assertTrue(reversedRejected * 20 < sentences, "too many reordering rejections: " + reversedRejected);
     }
 }

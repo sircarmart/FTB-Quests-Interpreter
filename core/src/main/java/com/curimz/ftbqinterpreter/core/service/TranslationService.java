@@ -43,8 +43,11 @@ import java.util.function.Function;
  *       fall through to the next; UNSUPPORTED_LANGUAGE disables the provider for the current locale; BAD_RESPONSE
  *       batches are retried one string (then one segment) at a time. Strings no provider could translate are
  *       re-queued up to {@code maxAttempts} rounds, then left in English for {@code failureCooldown}.</li>
- *   <li>Successful translations are restored through {@link ProtectedText#restore}; a failed restore keeps the
- *       original (negative cache with cool-down). After each batch with at least one new translation the
+ *   <li>Successful translations are restored through {@link ProtectedText#restore}. When a restore fails and the
+ *       text has a {@link ProtectedText#fallback()} (sentence-level segments with markers → per-run segments), the
+ *       fallback form is translated right away by the same provider and then handled like any other entry;
+ *       otherwise the original is kept (negative cache with cool-down). After each batch with at least one new
+ *       translation the
  *       {@link #setOnTranslationsReady} listener runs on the worker thread.</li>
  * </ul>
  */
@@ -500,13 +503,19 @@ public final class TranslationService implements Translator {
         }
         try {
             List<String> translated = call(p, segments, lang);
+            List<Entry> fallbacks = new ArrayList<>();
             int i = 0;
             for (Entry e : chunk) {
                 int n = e.text.segments().size();
-                apply(st, e, translated.subList(i, i + n), p.id(), result);
+                Entry fallback = apply(st, e, translated.subList(i, i + n), p.id(), result);
+                if (fallback != null) {
+                    fallbacks.add(fallback);
+                }
                 i += n;
             }
-            return List.of();
+            // Restores that failed but have a safer form: translate those right away with the same provider (one
+            // request for the whole chunk). What still fails continues down the chain like any other entry.
+            return fallbacks.isEmpty() ? List.of() : runProvider(st, p, lang, fallbacks, result);
         } catch (TranslationException ex) {
             switch (ex.kind()) {
                 case RATE_LIMITED, UNAVAILABLE -> {
@@ -529,7 +538,11 @@ public final class TranslationService implements Translator {
         }
     }
 
-    /** After BAD_RESPONSE: retry each string alone; a lone multi-segment string is retried per segment. */
+    /**
+     * After BAD_RESPONSE: retry each string alone; a lone multi-segment string is retried per segment, a lone
+     * single-segment string with a {@link ProtectedText#fallback() fallback} (e.g. a whole sentence too long for
+     * this provider) is retried in its fallback form.
+     */
     private List<Entry> retrySmaller(LocaleState st, TranslationProvider p, String lang, List<Entry> chunk,
             BatchResult result) throws InterruptedException {
         if (chunk.size() > 1) {
@@ -546,7 +559,8 @@ public final class TranslationService implements Translator {
         Entry e = chunk.get(0);
         List<String> segments = e.text.segments();
         if (segments.size() <= 1) {
-            return chunk;
+            Entry fallback = fallbackEntry(e);
+            return fallback == null || !isReady(p) ? chunk : translateChunk(st, p, lang, List.of(fallback), result);
         }
         List<String> translated = new ArrayList<>(segments.size());
         for (String segment : segments) {
@@ -565,8 +579,8 @@ public final class TranslationService implements Translator {
                 return chunk;
             }
         }
-        apply(st, e, translated, p.id(), result);
-        return List.of();
+        Entry fallback = apply(st, e, translated, p.id(), result);
+        return fallback == null ? List.of() : runProvider(st, p, lang, List.of(fallback), result);
     }
 
     /** Greedy in-order packing by summed segment length and string count. */
@@ -628,7 +642,14 @@ public final class TranslationService implements Translator {
         return out;
     }
 
-    private void apply(LocaleState st, Entry e, List<String> translatedSegments, String providerId,
+    /**
+     * Restores and caches one translation. A failed restore is negative-cached, unless the text has a
+     * {@link ProtectedText#fallback()}: then nothing is recorded and the fallback entry is returned for the caller
+     * to translate instead.
+     *
+     * @return the fallback entry to translate, or null
+     */
+    private Entry apply(LocaleState st, Entry e, List<String> translatedSegments, String providerId,
             BatchResult result) {
         Optional<String> restored;
         try {
@@ -646,10 +667,38 @@ public final class TranslationService implements Translator {
                 markFailed(st, e.raw);
             }
         } else {
+            Entry fallback = fallbackEntry(e);
+            if (fallback != null) {
+                LOG.log(System.Logger.Level.DEBUG, "Translation from {0} failed validation; retrying with {1} "
+                        + "segment(s) instead of {2}", providerId, fallback.text.segments().size(),
+                        e.text.segments().size());
+                return fallback;
+            }
             LOG.log(System.Logger.Level.DEBUG, "Translation from {0} failed validation; keeping original",
                     providerId);
             markFailed(st, e.raw);
         }
+        return null;
+    }
+
+    /** The entry for {@code e}'s {@link ProtectedText#fallback()} form, or null if it has none. */
+    private static Entry fallbackEntry(Entry e) {
+        Optional<ProtectedText> fallback;
+        try {
+            fallback = e.text.fallback();
+        } catch (RuntimeException ex) {
+            LOG.log(System.Logger.Level.DEBUG, "fallback() threw", ex);
+            return null;
+        }
+        if (fallback == null || fallback.isEmpty() || fallback.get() == e.text || !fallback.get().isTranslatable()
+                || fallback.get().segments().isEmpty()) {
+            return null;
+        }
+        Entry f = new Entry(e.raw, fallback.get());
+        f.attempts = e.attempts;
+        f.tried = true;
+        f.transientFailure = e.transientFailure;
+        return f;
     }
 
     private void markFailed(LocaleState st, String raw) {

@@ -27,3 +27,14 @@ test {
     // Optional real-pack fixtures live in the local-only .ai/ folder (never committed).
     systemProperty 'ftbqi.localFixtures', rootProject.file('.ai/fixtures').absolutePath
 }
+
+// Manual live check against the real free translation services (needs internet). Not part of `test`.
+tasks.register('liveSmoke', JavaExec) {
+    group = 'verification'
+    description = 'Translates a few sample strings with each free provider and prints results and latency.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.curimz.ftbqinterpreter.core.LiveSmoke'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    systemProperty 'ftbqi.version', project.version
+    systemProperty 'ftbqi.smokeOut', layout.buildDirectory.file('live-smoke.txt').get().asFile.absolutePath
+}

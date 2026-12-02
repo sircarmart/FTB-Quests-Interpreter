@@ -35,3 +35,7 @@ Requires JDK 17+ (Gradle downloads a Java 17 toolchain automatically if needed).
 
 - `core/`: pure Java translation engine (formatting protection, providers, cache). It has no Minecraft dependency.
 - `forge-1.19.2/`: Forge adapter (mixin into FTB Quests, config, client events).
+
+## License
+
+[MIT](LICENSE)

@@ -69,7 +69,7 @@ class EndToEndTest {
         service.setLocale("es_mx");
 
         String title = "Craft a &6Witch's Cauldron&r to begin";
-        String image = "{image:cottagewitch:textures/palette.png width:100 height:100 align:1}";
+        String image = "{image:examplemod:textures/palette.png width:100 height:100 align:1}";
         String escaped = "Farming \\& Gardening";
 
         // First call: miss, returns the original immediately and queues it.

@@ -36,7 +36,7 @@ import java.util.Set;
  * wrapped in a {@code SentenceText} (see {@link #of}).
  *
  * <h2>Restore</h2>
- * A translated segment must contain every marker exactly once (an empty close may be dropped), nothing that looks
+ * A translated segment must contain every marker exactly once, nothing that looks
  * like an unknown marker, and its spans properly nested; markers may be reordered. Whitespace the translator moves
  * around markers is normalised: spaces just inside a span move outside it, and a space on both sides of a marker
  * collapses to one. Each text piece then passes the same checks as a per-run segment (no new {@code &}, {@code §},
@@ -505,8 +505,12 @@ final class SentenceText extends AbstractProtectedText {
         List<String> texts = parsed.get().texts();
         List<Mark> order = parsed.get().marks();
         String all = String.join("", texts);
-        if (TextUtil.isBlank(all) || TextUtil.hasControlChar(all)
+        if (TextUtil.isBlank(all) || !TextUtil.plausibleLetters(TextUtil.letterCount(j.sourceText()),
+                TextUtil.letterCount(all))
                 || !TextUtil.noNewOccurrences(j.sourceText(), all, '&', '§', '{', '}', '\\', '<', '>')) {
+            return false;
+        }
+        if (style == MarkerStyle.BRACKET && !TextUtil.noNewOccurrences(j.sourceText(), all, '[', ']')) {
             return false;
         }
         boolean escapeMode = perRun.escapeMode();
@@ -547,33 +551,15 @@ final class SentenceText extends AbstractProtectedText {
             }
             order.add(m);
         }
-        Set<Integer> droppedEmptyCloses = new HashSet<>();
-        for (Map.Entry<String, Mark> e : j.marks().entrySet()) {
-            if (!seen.contains(e.getKey())) {
-                Mark m = e.getValue();
-                if (m.kind() != Kind.CLOSE || !m.tokens().isEmpty()) {
-                    return Optional.empty(); // missing marker
-                }
-                droppedEmptyCloses.add(m.id());
-            }
+        if (seen.size() != j.marks().size()) {
+            return Optional.empty();
         }
         Deque<Integer> stack = new ArrayDeque<>();
         for (Mark m : order) {
             if (m.kind() == Kind.OPEN) {
                 stack.push(m.id());
-            } else if (m.kind() == Kind.CLOSE) {
-                while (!stack.isEmpty() && stack.peek() != m.id() && droppedEmptyCloses.contains(stack.peek())) {
-                    stack.pop();
-                }
-                if (stack.isEmpty() || stack.peek() != m.id()) {
-                    return Optional.empty(); // close before open, or crossing spans
-                }
-                stack.pop();
-            }
-        }
-        for (Integer id : stack) {
-            if (!droppedEmptyCloses.contains(id)) {
-                return Optional.empty();
+            } else if (m.kind() == Kind.CLOSE && (stack.isEmpty() || stack.pop() != m.id())) {
+                return Optional.empty(); // close before open, or crossing spans
             }
         }
 

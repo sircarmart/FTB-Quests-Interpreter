@@ -32,6 +32,23 @@ final class TextUtil {
         return s.substring(start, end);
     }
 
+    static String normalizeSpaces(String text) {
+        return text.replace('\u00a0', ' ').replace('\u202f', ' ').replace('\u2007', ' ');
+    }
+
+    static boolean plausibleLetters(long source, long translated) {
+        return source < 12 || (translated * 100 >= source * 35 && translated <= source * 3);
+    }
+
+    static long letterCount(String text) {
+        // A single CJK character can carry more information than a single alphabetic letter.
+        return text.codePoints().filter(Character::isLetter).mapToLong(cp -> switch (
+                Character.UnicodeScript.of(cp)) {
+            case HAN, HIRAGANA, KATAKANA, HANGUL -> 2;
+            default -> 1;
+        }).sum();
+    }
+
     static boolean hasLetter(String s) {
         return s.codePoints().anyMatch(Character::isLetter);
     }

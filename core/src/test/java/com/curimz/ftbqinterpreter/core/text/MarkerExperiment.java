@@ -54,8 +54,10 @@ public final class MarkerExperiment {
 
     static final List<String> ALL_LANGS = List.of("es", "pt", "de", "fr", "ru", "ja", "zh-CN");
 
-    private static final long MIN_GAP_MS = 600;
+    private static final long MIN_GAP_MS = 2_000;
+    private static final int MAX_REQUESTS = 300;
     private static long lastRequest;
+    private static int sentRequests;
 
     private MarkerExperiment() {
     }
@@ -119,8 +121,7 @@ public final class MarkerExperiment {
                 i -> "<x" + i + "/>", "<\\s*[xX]\\s*(?<id>\\d{1,3})\\s*/?\\s*>"));
         s.put("bbcode", regexStyle("bbcode", true, i -> "[" + i + "]", i -> "[/" + i + "]", i -> "[" + i + "/]",
                 "\\[\\s*(?<c>/)?\\s*(?<id>\\d{1,3})\\s*(?<s>/)?\\s*]"));
-        s.put("bracket", regexStyle("bracket", false, i -> "[" + i + "]", i -> "[" + i + "]", i -> "[" + i + "]",
-                "\\[\\s*(?<id>\\d{1,3})\\s*]"));
+        s.put("bracket", MarkerStyle.BRACKET);
         s.put("brace", regexStyle("brace", false, i -> "{" + i + "}", i -> "{" + i + "}", i -> "{" + i + "}",
                 "\\{\\s*(?<id>\\d{1,3})\\s*}"));
         s.put("wbracket", regexStyle("wbracket", false, i -> "⟦" + i + "⟧", i -> "⟦" + i + "⟧",
@@ -186,7 +187,7 @@ public final class MarkerExperiment {
         int synthCount = Integer.parseInt(opts.getOrDefault("synthetic", String.valueOf(SYNTHETIC.size())));
         List<String> strings = new ArrayList<>(SYNTHETIC.subList(0, Math.min(synthCount, SYNTHETIC.size())));
         strings.addAll(realSample(realCount, maxLen));
-        log.println("strings: " + strings.size() + " (" + SYNTHETIC.size() + " synthetic)");
+        log.println("strings: " + strings.size() + " (" + Math.min(synthCount, SYNTHETIC.size()) + " synthetic)");
 
         if (dry) {
             for (String name : styleNames) {
@@ -492,11 +493,16 @@ public final class MarkerExperiment {
 
     private static int send(TranslationProvider p, List<String> batch, String lang, List<String> sink)
             throws InterruptedException {
+        if (sentRequests >= MAX_REQUESTS) {
+            sink.addAll(Arrays.asList(new String[batch.size()]));
+            return 0;
+        }
         long wait = lastRequest + MIN_GAP_MS - System.currentTimeMillis();
         if (wait > 0) {
             Thread.sleep(wait);
         }
         lastRequest = System.currentTimeMillis();
+        sentRequests++;
         try {
             sink.addAll(p.translate(batch, "en", lang).get(60, TimeUnit.SECONDS));
             return 1;

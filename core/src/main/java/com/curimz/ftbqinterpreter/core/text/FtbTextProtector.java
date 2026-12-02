@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
  * sent with its leading/trailing whitespace trimmed (the whitespace is re-added verbatim on restore). A
  * formatted string whose lines have inline tokens is instead returned in sentence form ({@link SentenceText}):
  * one segment per line with markers standing in for the inline tokens
- * ({@code "unlocks &6once all quests are done&r."} → {@code "unlocks <x1>once all quests are done</x1>"}), so
+ * ({@code "unlocks &6once all quests are done&r."} → {@code "unlocks <x1>once all quests are done</x1>."}), so
  * the translator keeps the sentence's context and word order. Its {@link ProtectedText#fallback()} is the
  * per-run form, to be translated instead whenever the markers come back damaged. JSON components always use the
  * per-run form.
@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
  * <code>&#123;</code> or <code>&#125;</code> than the source segment (i.e. it would inject codes or components). Surviving
  * literal {@code &}/{@code §}/<code>&#123;</code>/<code>&#125;</code> are re-escaped with {@code \} (FTB honours {@code \} before
  * them); a backslash is only accepted if the source segment had as many. Finally the rebuilt string is
- * re-tokenized the way FTB parses it and must yield the exact same protected tokens in the same order, with
+ * re-tokenized the way FTB parses it and must yield the exact protected tokens in the order validated through the markers (or their original order for per-run text), with
  * every text run displaying exactly the intended translation (for JSON: strictly valid JSON with an identical
  * skeleton). An unchanged segment is always restored from its original raw bytes, so an identity translation
  * reproduces the input exactly.
@@ -59,7 +59,7 @@ public final class FtbTextProtector implements TextProtector {
     }
 
     /** @param markers marker style for sentence-level segments, or null for per-run segments only */
-    FtbTextProtector(MarkerStyle markers) {
+    public FtbTextProtector(MarkerStyle markers) {
         this.markers = markers;
     }
 

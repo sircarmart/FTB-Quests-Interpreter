@@ -21,6 +21,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Wires the real WP1 components (protector, locale mapper, JSON cache) into the real WP2 service. */
 class EndToEndTest {
@@ -143,7 +145,7 @@ class EndToEndTest {
     @Test
     void wholeSentenceIsSentAndMarkersMayMove(@TempDir Path dir) throws Exception {
         FunctionProvider provider = new FunctionProvider(s -> s.equals("Craft a <x1>Witch's Cauldron</x1> to begin")
-                ? "<x1>Hexenkessel</x1> herstellen, um zu beginnen" : s);
+                ? "<x1> Hexenkessel </x1>herstellen, um zu beginnen" : s);
         TranslationService service = new TranslationService(new FtbTextProtector(), new DefaultLocaleMapper(),
                 locale -> new JsonFileTranslationCache(dir, locale), List.of(provider), TranslatorSettings.defaults());
         service.setLocale("de_de");
@@ -153,11 +155,16 @@ class EndToEndTest {
         service.shutdown();
     }
 
-    @Test
-    void damagedMarkersFallBackToPerRunSegments(@TempDir Path dir) throws Exception {
-        // Drops every marker (as a careless translator might) and upper-cases the text.
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "Crea un caldero</x1> para comenzar",
+        "Crea un <x1><x1>caldero</x1> para comenzar",
+        "Crea un <x1>caldero</xq> para comenzar",
+        "<x1>Ve</x1>"
+    })
+    void invalidJoinedTranslationsFallBackToPerRunSegments(String invalid, @TempDir Path dir) throws Exception {
         FunctionProvider provider = new FunctionProvider(
-                s -> s.replaceAll("</?x\\d+/?>", "").toUpperCase(Locale.ROOT));
+                s -> s.contains("<x1>") ? invalid : s.toUpperCase(Locale.ROOT));
         TranslationService service = new TranslationService(new FtbTextProtector(), new DefaultLocaleMapper(),
                 locale -> new JsonFileTranslationCache(dir, locale), List.of(provider), TranslatorSettings.defaults());
         service.setLocale("es_mx");

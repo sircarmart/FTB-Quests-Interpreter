@@ -683,6 +683,9 @@ public final class TranslationService implements Translator {
 
     /** The entry for {@code e}'s {@link ProtectedText#fallback()} form, or null if it has none. */
     private static Entry fallbackEntry(Entry e) {
+        if (e.perRunFallback) {
+            return null;
+        }
         Optional<ProtectedText> fallback;
         try {
             fallback = e.text.fallback();
@@ -695,6 +698,7 @@ public final class TranslationService implements Translator {
             return null;
         }
         Entry f = new Entry(e.raw, fallback.get());
+        f.perRunFallback = true;
         f.attempts = e.attempts;
         f.tried = true;
         f.transientFailure = e.transientFailure;
@@ -843,6 +847,7 @@ public final class TranslationService implements Translator {
         final String raw;
         final ProtectedText text;
         final int chars;
+        boolean perRunFallback;
         int attempts;
         // Per-round flags, only touched by the worker thread.
         boolean tried;

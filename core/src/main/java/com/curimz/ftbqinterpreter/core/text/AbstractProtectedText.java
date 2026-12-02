@@ -1,5 +1,6 @@
 package com.curimz.ftbqinterpreter.core.text;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -43,7 +44,24 @@ abstract class AbstractProtectedText implements ProtectedText {
             return Optional.of(original);
         }
         try {
-            return rebuild(translatedSegments);
+            List<String> cleaned = new ArrayList<>(translatedSegments.size());
+            for (int i = 0; i < translatedSegments.size(); i++) {
+                String translated = translatedSegments.get(i);
+                if (translated.equals(segments().get(i))) {
+                    cleaned.add(translated);
+                } else {
+                    if (TextUtil.hasControlChar(translated)) {
+                        return Optional.empty();
+                    }
+                    cleaned.add(TextUtil.normalizeSpaces(translated));
+                }
+            }
+            if (!(this instanceof SentenceText) && !TextUtil.plausibleLetters(
+                    segments().stream().mapToLong(TextUtil::letterCount).sum(),
+                    cleaned.stream().mapToLong(TextUtil::letterCount).sum())) {
+                return Optional.empty();
+            }
+            return rebuild(cleaned);
         } catch (RuntimeException e) {
             return Optional.empty();
         }

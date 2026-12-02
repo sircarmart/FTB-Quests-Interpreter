@@ -2,7 +2,6 @@ package com.curimz.ftbqinterpreter.core.text;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -10,7 +9,7 @@ import java.util.regex.Pattern;
  * How protected tokens are written inside a joined {@link SentenceText} segment, and how they are found again in
  * a translation. Markers must never contain a newline (providers batch texts one per line).
  */
-interface MarkerStyle {
+public interface MarkerStyle {
 
     /** Role of a marker: the start or end of a formatted span, or a stand-alone token. */
     enum Kind {
@@ -29,10 +28,35 @@ interface MarkerStyle {
     /** Every marker in {@code text}, in order. Text that merely resembles a marker is left to validation. */
     List<Found> find(String text);
 
+    /** Numbered bracket point markers, for providers that preserve bracket syntax more reliably. */
+    MarkerStyle BRACKET = new MarkerStyle() {
+        private final Pattern pattern = Pattern.compile("\\[\\s*(\\d{1,3})\\s*]");
+
+        @Override
+        public boolean paired() {
+            return false;
+        }
+
+        @Override
+        public String render(Kind kind, int id) {
+            return "[" + id + "]";
+        }
+
+        @Override
+        public List<Found> find(String text) {
+            List<Found> out = new ArrayList<>();
+            Matcher matcher = pattern.matcher(text);
+            while (matcher.find()) {
+                out.add(new Found(matcher.start(), matcher.end(), Kind.POINT, Integer.parseInt(matcher.group(1))));
+            }
+            return out;
+        }
+    };
+
     /**
-     * XML-like tags: {@code <x1>…</x1>} around a formatted span, {@code <x2/>} for a stand-alone token. Chosen
-     * empirically (see {@code MarkerExperiment}): the free Google endpoint keeps such tags around the right words
-     * while reordering the sentence. Parsing tolerates case changes and spaces inside a tag ({@code </ X1 >}).
+     * XML-like tags: {@code <x1>…</x1>} around a formatted span, {@code <x2/>} for a stand-alone token. Paired
+     * tags keep explicit span boundaries when a provider reorders a sentence. Parsing tolerates case changes and
+     * spaces inside a tag ({@code </ X1 >}).
      */
     MarkerStyle TAGS = new MarkerStyle() {
         private final Pattern pattern = Pattern.compile("<\\s*(/)?\\s*[xX]\\s*(\\d{1,3})\\s*(/)?\\s*>");
@@ -69,7 +93,7 @@ interface MarkerStyle {
 
         @Override
         public String toString() {
-            return "tags".toLowerCase(Locale.ROOT);
+            return "tags";
         }
     };
 }

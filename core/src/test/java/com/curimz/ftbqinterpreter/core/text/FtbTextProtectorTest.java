@@ -85,9 +85,34 @@ class FtbTextProtectorTest {
                 "Crea un <x1>caldero de bruja</x1> con <x2>oro</x2> & más.")) { // injected '&'
             assertEquals(Optional.empty(), p.restore(List.of(damaged)), damaged);
         }
-        // An empty close (a colour change without reset) may be dropped.
-        assertEquals(Optional.of("&aVerde &bazul"), translate("&aGreen &bblue", "<x1>Verde <x2>azul</x2>"));
-        assertEquals(Optional.of("&aVerde &bazul"), translate("&aGreen &bblue", "<x1>Verde </x1><x2>azul"));
+        // Synthetic closes are required too.
+        assertEquals(Optional.empty(), translate("&aGreen &bblue", "<x1>Verde <x2>azul</x2>"));
+        assertEquals(Optional.empty(), translate("&aGreen &bblue", "<x1>Verde </x1><x2>azul"));
+    }
+
+    @Test
+    void rejectsImplausibleLetterCountsWithoutCountingMarkersOrOpaqueTokens() {
+        assertEquals(Optional.empty(), translate("Get to know the mods", "Hi"));
+        assertEquals(Optional.empty(), translate("Get to know the mods", "long".repeat(20)));
+        assertEquals(Optional.empty(), translate("Read &6the instructions&r at {key:example}",
+                "<x1>Va</x1><x2/>"));
+    }
+
+    @Test
+    void normalizesProviderNonBreakingSpaces() {
+        assertEquals(Optional.of("Bonjour mon ami !"),
+                translate("Hello my friend!", "Bonjour\u00a0mon\u2007ami\u202f!"));
+        assertEquals(Optional.of("Voici &6mon ami&r !"),
+                translate("This is &6my friend&r !", "Voici <x1>mon\u202fami</x1>\u00a0!"));
+    }
+
+    @Test
+    void bracketMarkersAreAnExplicitAlternative() {
+        ProtectedText p = new FtbTextProtector(MarkerStyle.BRACKET).protect("Find the &6golden key&r.");
+        assertEquals(List.of("Find the [1]golden key[2]."), p.segments());
+        assertEquals(Optional.of("Encuentra la &6llave dorada&r."),
+                p.restore(List.of("Encuentra la [1]llave dorada[2].")));
+        assertEquals(Optional.empty(), p.restore(List.of("Encuentra la [1]llave dorada[2]. [oops]")));
     }
 
     @Test
@@ -109,7 +134,7 @@ class FtbTextProtectorTest {
     @Test
     void surroundingWhitespaceIsPreservedAndTranslatorWhitespaceTrimmed() {
         assertEquals(Optional.of("   Hola mundo   "), translate("   Hello world   ", "Hola mundo"));
-        assertEquals(Optional.of("   Hola mundo   "), translate("   Hello world   ", "  Hola mundo \t"));
+        assertEquals(Optional.empty(), translate("   Hello world   ", "  Hola mundo \t"));
         assertEquals(Optional.of("&aVerde &bazul"), translatePerRun("&aGreen &bblue", "Verde", "azul"));
         assertEquals(Optional.of("&aVerde &bazul"), translate("&aGreen &bblue", " <x1>Verde</x1> <x2>azul</x2>  "));
     }
@@ -273,7 +298,8 @@ class FtbTextProtectorTest {
                 if (restored.isPresent()) {
                     ProtectedText again = protector.protect(restored.get());
                     assertEquals(TextFixtures.tokens(p), TextFixtures.tokens(again), raw);
-                    assertEquals(upperRuns, TextFixtures.perRun(again).segments(), raw);
+                    assertEquals(upperRuns.stream().map(TextUtil::normalizeSpaces).toList(),
+                            TextFixtures.perRun(again).segments().stream().map(TextUtil::normalizeSpaces).toList(), raw);
                 } else {
                     // Only legitimate when upper-casing changes how adjacent text binds (e.g. text glued to a URL
                     // token, where "\https" kept the original from being a URL). Must stay rare.

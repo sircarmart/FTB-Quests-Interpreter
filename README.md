@@ -1,1 +1,1 @@
-# FTBQuests-Interpreter
+# FTB-Quests-Interpreter

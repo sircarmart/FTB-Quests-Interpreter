@@ -24,6 +24,11 @@ dependencies {
 
 test {
     useJUnitPlatform()
-    // Optional real-pack fixtures live in the local-only .ai/ folder (never committed).
-    systemProperty 'ftbqi.localFixtures', rootProject.file('.ai/fixtures').absolutePath
+    // Optional real-pack fixtures live in the local-only .ai/ folder (never committed). Override with
+    // -Pftbqi.localFixtures=<path> (e.g. from a worktree that has no .ai/ folder).
+    def localFixtures = project.findProperty('ftbqi.localFixtures') ?: rootProject.file('.ai/fixtures').absolutePath
+    systemProperty 'ftbqi.localFixtures', localFixtures
+    inputs.property('ftbqi.localFixtures', localFixtures)
+    // Real-pack stats are written here by RealPackRoundTripTest.
+    systemProperty 'ftbqi.reportDir', layout.buildDirectory.dir('reports/ftbqi').get().asFile.absolutePath
 }

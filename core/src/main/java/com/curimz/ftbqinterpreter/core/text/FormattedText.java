@@ -175,8 +175,27 @@ final class FormattedText extends AbstractProtectedText {
         if (!TextUtil.noNewOccurrences(originalSegment, t, '&', '§', '{', '}', '\\')) {
             return Optional.empty();
         }
+        return Optional.of(escape(t, escapeMode));
+    }
+
+    /** The parsed tokens and runs. */
+    RunSequence sequence() {
+        return sequence;
+    }
+
+    /** False in FTB's "literal mode" (no <code>&#123;</code>, {@code &} or {@code §}): backslashes are literal. */
+    boolean escapeMode() {
+        return escapeMode;
+    }
+
+    /**
+     * Raw form of display text {@code t} spliced between tokens. In escape mode literal {@code &}, {@code §},
+     * <code>&#123;</code>, <code>&#125;</code> and backslashes are escaped; in literal mode FTB shows the string
+     * as-is (callers' re-parse checks guard sequences like a backslash followed by {@code n}).
+     */
+    static String escape(String t, boolean escapeMode) {
         if (!escapeMode) {
-            return Optional.of(t); // literal mode: FTB shows the string as-is (re-parse check guards "\n")
+            return t;
         }
         // Inverse of FTB's decoding: a char is escaped iff the previous RAW char is '\'. So after a literal
         // backslash (raw "\\") the next char is already escaped and must be emitted bare.
@@ -197,6 +216,6 @@ final class FormattedText extends AbstractProtectedText {
                 out.append(c);
             }
         }
-        return Optional.of(out.toString());
+        return out.toString();
     }
 }

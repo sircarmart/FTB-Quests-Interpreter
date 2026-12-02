@@ -64,6 +64,57 @@ final class ServiceFakes {
         }
     }
 
+    /**
+     * Like {@link FakeProtector}, but a string with '|' first comes in a "sentence" form: one segment (the string with
+     * '|' replaced by ' ') whose restore fails if the translation contains "DAMAGED" or "BROKEN"; its fallback is the
+     * {@link FakeProtector} per-segment form. A string containing "THROW" has a fallback() that throws.
+     */
+    static final class SentenceProtector implements TextProtector {
+        final FakeProtector perRun = new FakeProtector();
+
+        @Override
+        public ProtectedText protect(String raw) {
+            ProtectedText runs = perRun.protect(raw);
+            if (!raw.contains("|") || !runs.isTranslatable()) {
+                return runs;
+            }
+            String sentence = raw.replace('|', ' ');
+            return new ProtectedText() {
+                @Override
+                public String original() {
+                    return raw;
+                }
+
+                @Override
+                public boolean isTranslatable() {
+                    return true;
+                }
+
+                @Override
+                public List<String> segments() {
+                    return List.of(sentence);
+                }
+
+                @Override
+                public Optional<String> restore(List<String> translated) {
+                    if (translated.size() != 1 || translated.get(0).contains("DAMAGED")
+                            || translated.get(0).contains("BROKEN")) {
+                        return Optional.empty();
+                    }
+                    return Optional.of(translated.get(0));
+                }
+
+                @Override
+                public Optional<ProtectedText> fallback() {
+                    if (raw.contains("THROW")) {
+                        throw new IllegalStateException("scripted");
+                    }
+                    return Optional.of(runs);
+                }
+            };
+        }
+    }
+
     static final class MemoryCache implements TranslationCache {
         final String locale;
         final Map<String, String> values = new ConcurrentHashMap<>();

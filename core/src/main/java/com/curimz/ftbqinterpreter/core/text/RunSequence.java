@@ -86,6 +86,11 @@ final class RunSequence {
         return segments;
     }
 
+    /** Every {@link Token} and {@link Run}, in order. */
+    List<Object> pieces() {
+        return pieces;
+    }
+
     List<String> tokens() {
         return tokens;
     }

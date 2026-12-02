@@ -18,6 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -98,6 +99,73 @@ class EndToEndTest {
         assertEquals("CRAFT A &6WITCH'S CAULDRON&r TO BEGIN", again.translateOrQueue(title));
         assertTrue(second.received.isEmpty());
         again.shutdown();
+    }
+
+    /** Translates with a function; records every text it receives. */
+    private static final class FunctionProvider implements TranslationProvider {
+        final List<String> received = new CopyOnWriteArrayList<>();
+        final UnaryOperator<String> function;
+
+        FunctionProvider(UnaryOperator<String> function) {
+            this.function = function;
+        }
+
+        @Override
+        public String id() {
+            return "google_free";
+        }
+
+        @Override
+        public boolean supports(String targetLang) {
+            return true;
+        }
+
+        @Override
+        public CompletableFuture<List<String>> translate(List<String> texts, String sourceLang, String targetLang) {
+            received.addAll(texts);
+            return CompletableFuture.completedFuture(texts.stream().map(function).toList());
+        }
+
+        @Override
+        public int maxCharsPerRequest() {
+            return 4500;
+        }
+    }
+
+    private static String translateAndWait(TranslationService service, String raw) throws InterruptedException {
+        CountDownLatch ready = new CountDownLatch(1);
+        service.setOnTranslationsReady(ready::countDown);
+        service.translateOrQueue(raw);
+        assertTrue(ready.await(10, TimeUnit.SECONDS), "translation never arrived");
+        return service.translateOrQueue(raw);
+    }
+
+    @Test
+    void wholeSentenceIsSentAndMarkersMayMove(@TempDir Path dir) throws Exception {
+        FunctionProvider provider = new FunctionProvider(s -> s.equals("Craft a <x1>Witch's Cauldron</x1> to begin")
+                ? "<x1>Hexenkessel</x1> herstellen, um zu beginnen" : s);
+        TranslationService service = new TranslationService(new FtbTextProtector(), new DefaultLocaleMapper(),
+                locale -> new JsonFileTranslationCache(dir, locale), List.of(provider), TranslatorSettings.defaults());
+        service.setLocale("de_de");
+        assertEquals("&6Hexenkessel&r herstellen, um zu beginnen",
+                translateAndWait(service, "Craft a &6Witch's Cauldron&r to begin"));
+        assertEquals(List.of("Craft a <x1>Witch's Cauldron</x1> to begin"), provider.received);
+        service.shutdown();
+    }
+
+    @Test
+    void damagedMarkersFallBackToPerRunSegments(@TempDir Path dir) throws Exception {
+        // Drops every marker (as a careless translator might) and upper-cases the text.
+        FunctionProvider provider = new FunctionProvider(
+                s -> s.replaceAll("</?x\\d+/?>", "").toUpperCase(Locale.ROOT));
+        TranslationService service = new TranslationService(new FtbTextProtector(), new DefaultLocaleMapper(),
+                locale -> new JsonFileTranslationCache(dir, locale), List.of(provider), TranslatorSettings.defaults());
+        service.setLocale("es_mx");
+        assertEquals("CRAFT A &6WITCH'S CAULDRON&r TO BEGIN",
+                translateAndWait(service, "Craft a &6Witch's Cauldron&r to begin"));
+        assertEquals(List.of("Craft a <x1>Witch's Cauldron</x1> to begin", "Craft a", "Witch's Cauldron", "to begin"),
+                provider.received);
+        service.shutdown();
     }
 
     @Test

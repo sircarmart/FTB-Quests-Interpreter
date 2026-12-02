@@ -25,13 +25,14 @@ import java.util.regex.Pattern;
  * numbers/punctuation only) is not translatable.
  *
  * <h2>Segmentation</h2>
- * Protected tokens split the string into runs; every run containing a letter is one segment, sent with its
- * leading/trailing whitespace trimmed (the whitespace is re-added verbatim on restore). Runs are <em>not</em>
- * merged across format codes with inert markers: free machine-translation endpoints move, translate, drop or
- * duplicate such markers often enough that a robust fallback would need a second round-trip, which the
- * {@link ProtectedText} contract (fixed segments) does not allow. Per-run segments cost some sentence
- * context ({@code "unlocks &6once all quests are done&r."} becomes two segments) but can never misplace a
- * code. This can be revisited with a marker protocol once provider behaviour is measured.
+ * Protected tokens split the string into runs. In the per-run form every run containing a letter is one segment,
+ * sent with its leading/trailing whitespace trimmed (the whitespace is re-added verbatim on restore). A
+ * formatted string whose lines have inline tokens is instead returned in sentence form ({@link SentenceText}):
+ * one segment per line with markers standing in for the inline tokens
+ * ({@code "unlocks &6once all quests are done&r."} → {@code "unlocks <x1>once all quests are done</x1>"}), so
+ * the translator keeps the sentence's context and word order. Its {@link ProtectedText#fallback()} is the
+ * per-run form, to be translated instead whenever the markers come back damaged. JSON components always use the
+ * per-run form.
  *
  * <h2>Restore validation</h2>
  * {@link ProtectedText#restore} returns empty (caller keeps the original) when the segment count differs,
@@ -49,6 +50,19 @@ public final class FtbTextProtector implements TextProtector {
     /** FTB Quests' own JSON detection ({@code dev.ftb.mods.ftbquests.util.TextUtils.JSON_TEXT_PATTERN}). */
     static final Pattern JSON_TEXT_PATTERN = Pattern.compile("^[{\\[]\\s*\"");
 
+    /** Null: per-run segments only. */
+    private final MarkerStyle markers;
+
+    /** Sentence-level segments with {@link MarkerStyle#TAGS} markers, falling back to per-run segments. */
+    public FtbTextProtector() {
+        this(MarkerStyle.TAGS);
+    }
+
+    /** @param markers marker style for sentence-level segments, or null for per-run segments only */
+    FtbTextProtector(MarkerStyle markers) {
+        this.markers = markers;
+    }
+
     @Override
     public ProtectedText protect(String raw) {
         Objects.requireNonNull(raw, "raw");
@@ -60,7 +74,11 @@ public final class FtbTextProtector implements TextProtector {
             result = JsonComponentText.parse(raw).map(AbstractProtectedText.class::cast).orElse(null);
         } else {
             FormattedText formatted = FormattedText.parse(raw);
-            result = formatted.isMalformed() ? null : formatted;
+            if (formatted.isMalformed()) {
+                result = null;
+            } else {
+                result = markers == null ? formatted : SentenceText.of(formatted, markers);
+            }
         }
         if (result == null || !result.isTranslatable()) {
             return new UntranslatableText(raw);

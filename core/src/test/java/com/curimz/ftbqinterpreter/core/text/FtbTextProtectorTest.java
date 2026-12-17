@@ -44,9 +44,11 @@ class FtbTextProtectorTest {
                 "", "Чайник", "нужно поставить.");
         assertEquals(Optional.of(" &bЧайник&r нужно поставить."), restored);
         assertTrue(restored.orElseThrow().contains("&bЧайник&r"));
-        assertEquals(Optional.of("  "), translatePerRun(" The ", ""));
-        assertEquals(Optional.of(""), translatePerRun("The", ""));
-        assertEquals(Optional.of("&b&r"), translatePerRun("&bThe&r", ""));
+        // A short word may vanish only while other text remains; a string that would end up empty is rejected.
+        assertEquals(Optional.empty(), translatePerRun(" The ", ""));
+        assertEquals(Optional.empty(), translatePerRun("The", ""));
+        assertEquals(Optional.empty(), translatePerRun("&bThe&r", ""));
+        assertEquals(Optional.empty(), translatePerRun("The &bTea&r", "", ""));
     }
 
     @Test
@@ -57,8 +59,11 @@ class FtbTextProtectorTest {
     }
 
     @Test
-    void emptyTranslationForShortWordIsAcceptedInJson() {
-        assertEquals(Optional.of("{\"text\":\"\"}"), translate("{\"text\":\"The\"}", ""));
+    void emptyJsonTextValueIsRejected() {
+        // Each JSON text value is checked on its own, so a value that would become empty is rejected.
+        assertEquals(Optional.empty(), translate("[\"The \",\"Kettle\"]", "", "Чайник"));
+        assertEquals(Optional.of("{\"text\":\"Чайник\"}"), translate("{\"text\":\"The Kettle\"}", "Чайник"));
+        assertEquals(Optional.empty(), translate("{\"text\":\"The\"}", ""));
         assertEquals(Optional.empty(), translate("{\"text\":\"Kettle\"}", ""));
     }
 

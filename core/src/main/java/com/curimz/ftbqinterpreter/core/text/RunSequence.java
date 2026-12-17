@@ -140,7 +140,10 @@ final class RunSequence {
                 return Optional.empty();
             }
             out.append(run.leadRaw).append(encoded.get()).append(run.trailRaw);
-            displays.add(run.leadRaw + TextUtil.strip(translated) + run.trailRaw);
+            String display = run.leadRaw + TextUtil.strip(translated) + run.trailRaw;
+            if (!display.isEmpty()) {
+                displays.add(display);
+            }
         }
         return Optional.of(new Rebuilt(out.toString(), List.copyOf(displays)));
     }

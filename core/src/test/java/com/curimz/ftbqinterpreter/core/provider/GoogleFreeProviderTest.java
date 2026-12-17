@@ -108,10 +108,23 @@ class GoogleFreeProviderTest {
 
     @Test
     void garbageIsBadResponse() {
-        FakeTransport t = new FakeTransport().respond(200, "<html>not json").respond(200, "{\"a\":1}");
+        FakeTransport t = new FakeTransport().respond(200, "<html>not json").respond(200, "{\"a\":1}")
+                .respond(200, "[]").respond(200, "[1,null,\"en\"]");
         GoogleFreeProvider p = new GoogleFreeProvider(t);
         assertEquals(Kind.BAD_RESPONSE, failure(p.translate(List.of("One"), "auto", "es")).kind());
         assertEquals(Kind.BAD_RESPONSE, failure(p.translate(List.of("One"), "auto", "es")).kind());
+        assertEquals(Kind.BAD_RESPONSE, failure(p.translate(List.of("One"), "auto", "es")).kind());
+        assertEquals(Kind.BAD_RESPONSE, failure(p.translate(List.of("One"), "auto", "es")).kind());
+    }
+
+    @Test
+    void emptyButValidResponseParsesAsEmptyText() throws Exception {
+        FakeTransport t = new FakeTransport()
+                .respond(200, "[[],null,\"en\"]")
+                .respond(200, "[null,null,\"en\"]");
+        GoogleFreeProvider p = new GoogleFreeProvider(t);
+        assertEquals(List.of(""), await(p.translate(List.of("The"), "auto", "ru")));
+        assertEquals(List.of(""), await(p.translate(List.of("The"), "auto", "ru")));
     }
 
     @Test

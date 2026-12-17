@@ -67,11 +67,19 @@ public final class GoogleFreeProvider implements TranslationProvider {
     static String parse(HttpTransport.Response response) throws TranslationException {
         ProviderSupport.checkStatus(response);
         JsonElement root = JsonParser.parseString(response.body());
-        if (!root.isJsonArray() || root.getAsJsonArray().isEmpty() || !root.getAsJsonArray().get(0).isJsonArray()) {
+        if (!root.isJsonArray() || root.getAsJsonArray().isEmpty()) {
             throw new TranslationException(Kind.BAD_RESPONSE, "Unexpected gtx response" + ProviderSupport.snippet(
                     response.body()));
         }
-        JsonArray sentences = root.getAsJsonArray().get(0).getAsJsonArray();
+        JsonElement first = root.getAsJsonArray().get(0);
+        if (first.isJsonNull()) {
+            return "";
+        }
+        if (!first.isJsonArray()) {
+            throw new TranslationException(Kind.BAD_RESPONSE, "Unexpected gtx response" + ProviderSupport.snippet(
+                    response.body()));
+        }
+        JsonArray sentences = first.getAsJsonArray();
         StringBuilder sb = new StringBuilder();
         for (JsonElement sentence : sentences) {
             if (!sentence.isJsonArray() || sentence.getAsJsonArray().isEmpty()) {
@@ -81,9 +89,6 @@ public final class GoogleFreeProvider implements TranslationProvider {
             if (piece != null && piece.isJsonPrimitive()) {
                 sb.append(piece.getAsString());
             }
-        }
-        if (sb.length() == 0) {
-            throw new TranslationException(Kind.BAD_RESPONSE, "Empty gtx translation");
         }
         return sb.toString();
     }

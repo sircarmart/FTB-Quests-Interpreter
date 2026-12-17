@@ -148,7 +148,8 @@ final class JsonComponentText extends AbstractProtectedText {
 
     private static Optional<String> encode(String originalSegment, String translated) {
         String t = TextUtil.strip(translated);
-        if (t.isEmpty() || TextUtil.hasControlChar(t) || !TextUtil.noNewOccurrences(originalSegment, t, '§')) {
+        if (TextUtil.hasControlChar(t) || !TextUtil.noNewOccurrences(originalSegment, t, '§')
+                || (t.isEmpty() && !EmptyTranslationPolicy.acceptsEmptyTranslation(originalSegment))) {
             return Optional.empty();
         }
         return Optional.of(t);

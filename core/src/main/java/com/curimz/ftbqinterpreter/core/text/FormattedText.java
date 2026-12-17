@@ -168,7 +168,8 @@ final class FormattedText extends AbstractProtectedText {
 
     private Optional<String> encode(String originalSegment, String translated) {
         String t = TextUtil.strip(translated);
-        if (t.isEmpty() || TextUtil.hasControlChar(t)) {
+        if (TextUtil.hasControlChar(t)
+                || (t.isEmpty() && !EmptyTranslationPolicy.acceptsEmptyTranslation(originalSegment))) {
             return Optional.empty();
         }
         // Nothing that could form new syntax: '&', '§', '{', '}' and '\' may only survive from the source.

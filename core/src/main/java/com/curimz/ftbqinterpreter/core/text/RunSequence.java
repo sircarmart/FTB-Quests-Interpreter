@@ -109,12 +109,15 @@ final class RunSequence {
     /**
      * Rebuilds the raw string from {@code translations[from .. from + segments().size())}. A segment whose
      * translation equals the original segment is emitted as its exact original raw run, so an identity
-     * translation always reproduces the input byte for byte.
+     * translation always reproduces the input byte for byte. A short word may translate to nothing (see
+     * {@link EmptyTranslationPolicy}), but only if some other segment still has text: a string whose every
+     * segment came back empty is rejected.
      */
     Optional<Rebuilt> rebuild(List<String> translations, int from, SegmentCodec codec) {
         StringBuilder out = new StringBuilder();
         List<String> displays = new ArrayList<>();
         int k = from;
+        boolean anyText = false;
         for (Object piece : pieces) {
             if (piece instanceof Token token) {
                 out.append(token.raw());
@@ -133,6 +136,7 @@ final class RunSequence {
             if (translated.equals(run.segment)) {
                 out.append(run.raw);
                 displays.add(run.display);
+                anyText = true;
                 continue;
             }
             Optional<String> encoded = codec.encode(run.segment, translated);
@@ -140,7 +144,15 @@ final class RunSequence {
                 return Optional.empty();
             }
             out.append(run.leadRaw).append(encoded.get()).append(run.trailRaw);
-            displays.add(run.leadRaw + TextUtil.strip(translated) + run.trailRaw);
+            String stripped = TextUtil.strip(translated);
+            anyText |= !stripped.isEmpty();
+            String display = run.leadRaw + stripped + run.trailRaw;
+            if (!display.isEmpty()) {
+                displays.add(display);
+            }
+        }
+        if (k > from && !anyText) {
+            return Optional.empty();
         }
         return Optional.of(new Rebuilt(out.toString(), List.copyOf(displays)));
     }

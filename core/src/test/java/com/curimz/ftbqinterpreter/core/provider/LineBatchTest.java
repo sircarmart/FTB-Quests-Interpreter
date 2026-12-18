@@ -40,9 +40,30 @@ class LineBatchTest {
 
     @Test
     void emptyTranslatedLineIsBadResponse() {
-        LineBatch b = LineBatch.of(List.of("a", "b"));
+        LineBatch b = LineBatch.of(List.of("Hello", "world"));
         assertEquals(Kind.BAD_RESPONSE,
-                assertThrows(TranslationException.class, () -> b.split("A\n ")).kind());
+                assertThrows(TranslationException.class, () -> b.split("Hola\n ")).kind());
+    }
+
+    @Test
+    void emptyTranslationForShortWordIsAccepted() throws Exception {
+        assertEquals(List.of(""), LineBatch.of(List.of("The")).split(""));
+        assertEquals(List.of("  "), LineBatch.of(List.of(" The ")).split(" "));
+        assertEquals(List.of(""), LineBatch.of(List.of("Les")).fromLines(List.of("")));
+    }
+
+    @Test
+    void emptyTranslationForMultiWordSourceIsRejected() {
+        LineBatch b = LineBatch.of(List.of("Iron Grate"));
+        assertEquals(Kind.BAD_RESPONSE,
+                assertThrows(TranslationException.class, () -> b.split("")).kind());
+    }
+
+    @Test
+    void batchAcceptsArticleLineAndNormalLine() throws Exception {
+        LineBatch b = LineBatch.of(List.of("The", "Kettle"));
+        assertEquals("The\nKettle", b.joined());
+        assertEquals(List.of("", "Чайник"), b.split("\nЧайник"));
     }
 
     @Test

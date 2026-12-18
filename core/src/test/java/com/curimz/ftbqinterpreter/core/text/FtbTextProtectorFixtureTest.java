@@ -135,8 +135,13 @@ class FtbTextProtectorFixtureTest {
     @MethodSource("translatableFixtures")
     void blankNullAndMultilineTranslationsAreRejected(Fixture f) {
         for (ProtectedText p : forms(f)) {
-            assertEquals(Optional.empty(), p.restore(tamperFirst(p, s -> "   ")));
-            assertEquals(Optional.empty(), p.restore(tamperFirst(p, s -> "")));
+            if (EmptyTranslationPolicy.acceptsEmptyTranslation(p.segments().get(0))) {
+                assertTrue(p.restore(tamperFirst(p, s -> "   ")).isPresent());
+                assertTrue(p.restore(tamperFirst(p, s -> "")).isPresent());
+            } else {
+                assertEquals(Optional.empty(), p.restore(tamperFirst(p, s -> "   ")));
+                assertEquals(Optional.empty(), p.restore(tamperFirst(p, s -> "")));
+            }
             assertEquals(Optional.empty(), p.restore(tamperFirst(p, s -> null)));
             assertEquals(Optional.empty(), p.restore(tamperFirst(p, s -> "X\nY")));
         }

@@ -36,8 +36,10 @@ import java.util.regex.Pattern;
  *
  * <h2>Restore validation</h2>
  * {@link ProtectedText#restore} returns empty (caller keeps the original) when the segment count differs,
- * a translation is null/blank or contains control characters, or it contains more {@code &}, {@code §},
- * <code>&#123;</code> or <code>&#125;</code> than the source segment (i.e. it would inject codes or components). Surviving
+ * a translation is null/blank (except a single all-letter source word of at most 4 characters, which may
+ * legitimately translate to nothing in languages without articles) or contains control characters, or it
+ * contains more {@code &}, {@code §}, <code>&#123;</code> or <code>&#125;</code> than the source segment
+ * (i.e. it would inject codes or components). Surviving
  * literal {@code &}/{@code §}/<code>&#123;</code>/<code>&#125;</code> are re-escaped with {@code \} (FTB honours {@code \} before
  * them); a backslash is only accepted if the source segment had as many. Finally the rebuilt string is
  * re-tokenized the way FTB parses it and must yield the exact protected tokens in the order validated through the markers (or their original order for per-run text), with

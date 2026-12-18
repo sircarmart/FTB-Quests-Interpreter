@@ -39,6 +39,35 @@ class FtbTextProtectorTest {
     }
 
     @Test
+    void emptyTranslationForShortWordIsAcceptedPerRun() {
+        Optional<String> restored = translatePerRun("The &bKettle&r must be placed.",
+                "", "Чайник", "нужно поставить.");
+        assertEquals(Optional.of(" &bЧайник&r нужно поставить."), restored);
+        assertTrue(restored.orElseThrow().contains("&bЧайник&r"));
+        // A short word may vanish only while other text remains; a string that would end up empty is rejected.
+        assertEquals(Optional.empty(), translatePerRun(" The ", ""));
+        assertEquals(Optional.empty(), translatePerRun("The", ""));
+        assertEquals(Optional.empty(), translatePerRun("&bThe&r", ""));
+        assertEquals(Optional.empty(), translatePerRun("The &bTea&r", "", ""));
+    }
+
+    @Test
+    void emptyTranslationForLongSegmentIsStillRejectedPerRun() {
+        assertEquals(Optional.empty(), translatePerRun("The &bKettle&r must be placed.",
+                "", "Чайник большой", ""));
+        assertEquals(Optional.empty(), translatePerRun("Kettle", ""));
+    }
+
+    @Test
+    void emptyJsonTextValueIsRejected() {
+        // Each JSON text value is checked on its own, so a value that would become empty is rejected.
+        assertEquals(Optional.empty(), translate("[\"The \",\"Kettle\"]", "", "Чайник"));
+        assertEquals(Optional.of("{\"text\":\"Чайник\"}"), translate("{\"text\":\"The Kettle\"}", "Чайник"));
+        assertEquals(Optional.empty(), translate("{\"text\":\"The\"}", ""));
+        assertEquals(Optional.empty(), translate("{\"text\":\"Kettle\"}", ""));
+    }
+
+    @Test
     void markersMayBeReorderedAndKeepTheirTokens() {
         String raw = "Craft a &6Witch's Cauldron&r with &b&lgold&r to begin.";
         assertEquals(List.of("Craft a <x1>Witch's Cauldron</x1> with <x2>gold</x2> to begin."),

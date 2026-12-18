@@ -1,6 +1,7 @@
 package com.curimz.ftbqinterpreter.core.provider;
 
 import com.curimz.ftbqinterpreter.core.provider.TranslationException.Kind;
+import com.curimz.ftbqinterpreter.core.text.EmptyTranslationPolicy;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -111,7 +112,7 @@ final class LineBatch {
                 } else {
                     String t = translatedLines.get(i++);
                     String core = t == null ? "" : t.strip();
-                    if (core.isEmpty()) {
+                    if (core.isEmpty() && !EmptyTranslationPolicy.acceptsEmptyTranslation(part.core())) {
                         throw new TranslationException(Kind.BAD_RESPONSE, "Empty translation for a line");
                     }
                     sb.append(part.lead()).append(core).append(part.trail());

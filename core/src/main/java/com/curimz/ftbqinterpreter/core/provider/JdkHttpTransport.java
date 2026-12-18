@@ -29,7 +29,10 @@ public final class JdkHttpTransport implements HttpTransport {
     public JdkHttpTransport(String modVersion, Duration connectTimeout, Duration requestTimeout) {
         this.userAgent = userAgent(modVersion);
         this.requestTimeout = requestTimeout;
+        // HTTP/1.1 on purpose: Google's keyless endpoint intermittently answers a whole HTTP/2 connection with
+        // 429 "Sorry..." pages (and the client keeps reusing that connection), while HTTP/1.1 requests go through.
         this.client = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(connectTimeout)
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
